@@ -27,16 +27,17 @@ processes every invoice in `invoices/`, prints a summary, and opens the review s
 
 ```bash
 python run.py check          # config, input files, accounting API reachability
-python -m pytest tests/ -q   # 36 unit tests, no network at all
+python -m pytest tests/ -q   # 51 tests, no network at all
 python selftest.py           # full pipeline test with NO LLM call and NO API key
 ```
 
 Two layers of test, both free to run:
 
-- **`tests/`** — 36 unit tests over `normalize.py`, the deterministic layer the
-  model is deliberately not trusted with: negative markers (`△ ▲ ー －`), the
-  改ざん防止 security frame (`¥12,000-` is **positive**), era dates, and the
-  per-tax-code floor. No imports beyond the package.
+- **`tests/`** — 51 tests. `test_normalize.py` covers the deterministic layer
+  the model is deliberately not trusted with: negative markers (`△ ▲ ー －`),
+  the 改ざん防止 security frame (`¥12,000-` is **positive**), era dates, and the
+  per-tax-code floor. `test_review_guards.py` pins two bugs the review *screen*
+  had that the pipeline tests could never see — see `SUBMISSION.md` §5.
 - **`selftest.py`** — the entire pipeline against the real accounting API using
   hand-written transcriptions of the six hardest invoices. It proves
   normalisation, verification, partner resolution, duplicate detection, routing
@@ -131,7 +132,7 @@ low-confidence second-opinion pass, not for bulk.
 | `python run.py check` | Config sanity check, no model call |
 | `python run.py evaluate` | Score the last run against `ground_truth.json` |
 | `python compare_models.py` | Benchmark several models on accuracy **and** cost |
-| `python -m pytest tests/ -q` | Unit tests for the deterministic layer |
+| `python -m pytest tests/ -q` | 51 unit tests (normalisation + review-screen guards) |
 | `python selftest.py` | Offline pipeline test, no LLM needed |
 
 ---

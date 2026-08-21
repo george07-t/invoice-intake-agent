@@ -47,7 +47,7 @@ The sample set confirms this reading. `invoice_07.jpg` is a rotated scan of the 
 - **Duplicate detection before POST**, exact and near-duplicate.
 - **Registration** with every documented error code mapped to an explicit operator action.
 - **A human review screen** — page image beside editable fields, checks re-running live, approve-and-post.
-- **An evaluation harness**: `ground_truth.json` hand-transcribed from all 12 documents, plus `evaluate.py` producing per-field accuracy, and `tests/` covering the deterministic layer against documented Japanese notation rather than against the sample set.
+- **An evaluation harness**: `ground_truth.json` hand-transcribed from all 12 documents, plus `evaluate.py` producing per-field accuracy, and 51 tests in `tests/` covering the deterministic layer against documented Japanese notation rather than against the sample set.
 - **An offline test suite** (`selftest.py`, 37 assertions) that exercises the entire pipeline with no LLM call, so pipeline bugs and model errors never get confused for one another.
 
 **What you left out, and why**
@@ -178,6 +178,20 @@ The parser treated a trailing hyphen as a minus sign, so `¥12,000-` came back a
 That is backwards. Japanese invoices and receipts close an amount with a *security frame* against tampering — `¥12,000-`, or `金12,000円也` — precisely so nobody can append a zero and turn 10,000 into 100,000. The trailing dash means the amount is **positive**. I had also ordered the parser to strip the sign *before* the currency symbol, so `¥△30,000` failed to parse at all — a format my own extraction prompt explicitly asks the model to produce.
 
 Neither fired on these 12 invoices, which is the point worth making: **the sample set is not the specification.** I found these by reading 弥生 / freee / マネーフォワード / INVOY on how amounts are actually written, not by testing. A sign flip on a routine format is the worst defect this module could carry, and no amount of passing 12/12 would have surfaced it. Both are fixed, and `tests/test_normalize.py` now pins 36 cases drawn from those conventions rather than from the sample invoices. I also stopped the parser silently truncating `1,234.5` to `1,234` — JPY has no minor unit, so a fraction is evidence of a misread, and inventing a number that was never printed is worse than refusing it.
+
+**And a third, which is the one I would actually want you to read**
+
+Everything above passes the pipeline. Then I opened the review screen and looked at it.
+
+`invoice_07` — the cross-format duplicate, the case the client's "we nearly paid the same invoice twice" story is *about* — rendered as:
+
+> **All checks pass.** ✅ Approve and register — *approving will register this invoice.*
+
+The screen was offering the operator the exact double payment the system exists to prevent. The cause: the review screen re-verifies live as fields are edited, calling `verify()`, which covers L1–L3 and **has no view of the ledger**. Duplicate detection lived inside the pipeline, so on the review path the blocker was silently dropped. A second bug sat next to it — blank 数量/単価 cells return from `st.data_editor` as pandas `NaN` rather than `None`, which pydantic rejects, so every invoice with a 式 line crashed the screen on open.
+
+Neither was visible to `run.py`, `selftest.py` or `evaluate.py`, because **all three test the pipeline and none of them open the UI**. The pipeline was right the whole time and scored 100% while the screen was both crashing and offering to double-pay. Duplicate detection is now one shared `check_duplicates()` used by both paths — not because sharing is tidier, but because two implementations of "is this a duplicate" is precisely how one of them ends up wrong. `tests/test_review_guards.py` pins both.
+
+The transferable lesson is the same one as the notation bugs: **my green checks were measuring the part I had already thought about.** A 100% score is a statement about the harness, not the system.
 
 For the model specifically, the failure I built the system to expect is `invoice_12`'s `△30,000`. `selftest.py` includes that exact corruption — the △ dropped, so the discount adds instead of subtracting — and asserts that the lines then sum to ¥600,000, that the arithmetic check fires, that confidence collapses to 0.0, and that it is **not** misattributed to the supplier. It never reaches the accounting API.
 

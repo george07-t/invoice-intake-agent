@@ -13,12 +13,15 @@ approving is a positive act on verified data, not a click-through.
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
+from typing import Optional
 
 import streamlit as st
 
 from invoice_intake.config import RESULTS_PATH, SETTINGS
 from invoice_intake.ledger import Ledger, LedgerEntry
+from invoice_intake.pipeline import check_duplicates
 from invoice_intake.models import NormalisedInvoice, NormalisedLine
 from invoice_intake.register import AccountingClient
 from invoice_intake.verify import verify
@@ -182,22 +185,56 @@ with right:
         key=f"lines_{selected['source_file']}",
     )
 
+def _editor_rows(edited) -> list[dict]:
+    """Normalise st.data_editor output to a list of plain dicts.
+
+    It returns a DataFrame for DataFrame input and a list for list input,
+    depending on Streamlit version. Handle both rather than betting on one.
+    """
+    if hasattr(edited, "to_dict"):
+        return edited.to_dict(orient="records")
+    return list(edited)
+
+
 # -- live re-verification ---------------------------------------------------
 candidate = to_invoice(invoice_data)
 candidate.invoice_number = invoice_number.strip()
 candidate.partner_code = partner_code.strip() or None
 candidate.issue_date = issue_date.strip()
 candidate.due_date = due_date.strip()
+
+
+def _opt_int(value) -> Optional[int]:
+    """Editor cell -> int or None.
+
+    st.data_editor hands numeric columns back through pandas, which has no
+    integer NaN: a blank 数量 / 単価 arrives as float('nan'), NOT as None.
+    Feeding that to an `int | None` field raises a pydantic finite_number
+    error, so the 式 rows that legitimately leave those cells empty - exactly
+    the invoices most likely to be sitting in this queue - would crash the
+    screen on open.
+    """
+    if value is None or value == "":
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(number) or math.isinf(number):
+        return None
+    return int(number)
+
+
 candidate.lines = [
     NormalisedLine(
         description=str(row.get("description") or "").strip() or "明細",
-        quantity=row.get("quantity"),
+        quantity=_opt_int(row.get("quantity")),
         unit=str(row.get("unit") or "式"),
-        unit_price=row.get("unit_price"),
-        amount=int(row.get("amount") or 0),
+        unit_price=_opt_int(row.get("unit_price")),
+        amount=_opt_int(row.get("amount")) or 0,
         tax_code=str(row.get("tax_code") or "T10"),
     )
-    for row in edited_lines
+    for row in _editor_rows(edited_lines)
 ]
 
 from invoice_intake.normalize import compute_tax, subtotal_by_code  # noqa: E402
@@ -209,6 +246,17 @@ _, candidate.tax_amount = compute_tax(
 candidate.total_amount = candidate.subtotal + candidate.tax_amount
 
 live_issues = verify(candidate)
+
+# verify() has no view of what is already registered, so duplicate detection
+# must be re-run here against the ledger - using the SAME function the pipeline
+# uses, not a copy of it. Without this the screen tells the operator a known
+# duplicate "passes all checks" and offers to register it, which is the exact
+# double payment this system exists to prevent.
+dup_issues, dup_of = check_duplicates(
+    Ledger(), candidate, exclude_source=selected["source_file"]
+)
+live_issues += dup_issues
+
 blockers = [i for i in live_issues if i.severity == "blocker"]
 
 st.divider()

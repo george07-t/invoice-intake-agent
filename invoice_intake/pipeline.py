@@ -104,6 +104,81 @@ class InvoiceResult:
         }
 
 
+def check_duplicates(
+    ledger: Ledger, invoice: NormalisedInvoice, exclude_source: Optional[str] = None
+) -> tuple[list[Issue], Optional[str]]:
+    """Duplicate detection against the local ledger.
+
+    Module-level and reusable on purpose. The review screen MUST run this too:
+    it re-verifies an invoice live as the operator edits it, and verify() covers
+    L1-L3 but has no view of what has already been registered. Without this the
+    screen would tell a human that a known duplicate "passes all checks" and
+    offer to register it - which is the exact double payment this system exists
+    to prevent, committed through the UI built to prevent it.
+
+    `exclude_source` skips the invoice's own ledger row, so re-opening something
+    already registered does not report it as a duplicate of itself.
+    """
+    if not invoice.partner_code:
+        return [], None
+
+    entry = LedgerEntry(
+        source_file=invoice.source_files[0] if invoice.source_files else "",
+        partner_code=invoice.partner_code,
+        invoice_number=invoice.invoice_number,
+        issue_date=invoice.issue_date,
+        total_amount=invoice.total_amount,
+    )
+
+    def _other(candidate: Optional[LedgerEntry]) -> Optional[LedgerEntry]:
+        if candidate is None:
+            return None
+        if exclude_source and candidate.source_file == exclude_source:
+            return None
+        return candidate
+
+    exact = _other(ledger.find_duplicate(entry))
+    if exact:
+        return (
+            [
+                Issue(
+                    code="DUPLICATE_INVOICE",
+                    severity="blocker",
+                    message=(
+                        f"Already registered from {exact.source_file} "
+                        f"as {exact.accounting_id or 'pending'} - same supplier and "
+                        f"invoice number {invoice.invoice_number}. "
+                        "This is the double-payment case; not registering again."
+                    ),
+                    detail={
+                        "duplicate_of": exact.source_file,
+                        "accounting_id": exact.accounting_id,
+                    },
+                )
+            ],
+            exact.source_file,
+        )
+
+    near = _other(ledger.find_near_duplicate(entry))
+    if near:
+        return (
+            [
+                Issue(
+                    code="NEAR_DUPLICATE",
+                    severity="blocker",
+                    message=(
+                        f"Same supplier, same total ({invoice.total_amount:,}) and same "
+                        f"issue date as {near.source_file} ({near.invoice_number}), but a "
+                        "different invoice number. Possible re-issue - confirm before paying."
+                    ),
+                    detail={"near_duplicate_of": near.source_file},
+                )
+            ],
+            near.source_file,
+        )
+    return [], None
+
+
 class Pipeline:
     def __init__(
         self,
@@ -188,53 +263,10 @@ class Pipeline:
     def _check_duplicates(
         self, invoice: NormalisedInvoice, result: InvoiceResult
     ) -> list[Issue]:
-        if not invoice.partner_code:
-            return []
-
-        entry = LedgerEntry(
-            source_file=invoice.source_files[0],
-            partner_code=invoice.partner_code,
-            invoice_number=invoice.invoice_number,
-            issue_date=invoice.issue_date,
-            total_amount=invoice.total_amount,
-        )
-
-        exact = self.ledger.find_duplicate(entry)
-        if exact:
-            result.duplicate_of = exact.source_file
-            return [
-                Issue(
-                    code="DUPLICATE_INVOICE",
-                    severity="blocker",
-                    message=(
-                        f"Already registered from {exact.source_file} "
-                        f"as {exact.accounting_id or 'pending'} - same supplier and "
-                        f"invoice number {invoice.invoice_number}. "
-                        "This is the double-payment case; not registering again."
-                    ),
-                    detail={
-                        "duplicate_of": exact.source_file,
-                        "accounting_id": exact.accounting_id,
-                    },
-                )
-            ]
-
-        near = self.ledger.find_near_duplicate(entry)
-        if near:
-            result.duplicate_of = near.source_file
-            return [
-                Issue(
-                    code="NEAR_DUPLICATE",
-                    severity="blocker",
-                    message=(
-                        f"Same supplier, same total ({invoice.total_amount:,}) and same "
-                        f"issue date as {near.source_file} ({near.invoice_number}), but a "
-                        "different invoice number. Possible re-issue - confirm before paying."
-                    ),
-                    detail={"near_duplicate_of": near.source_file},
-                )
-            ]
-        return []
+        issues, duplicate_of = check_duplicates(self.ledger, invoice)
+        if duplicate_of:
+            result.duplicate_of = duplicate_of
+        return issues
 
     def _route(self, result: InvoiceResult) -> Decision:
         blockers = result.blockers
