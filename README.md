@@ -88,7 +88,7 @@ All 12 invoices, scored against `ground_truth.json`, run 2026-08-21:
 
 | Model | fields | routing | $/1,000 | s/invoice |
 |---|---:|---:|---:|---:|
-| **`qwen/qwen3-vl-32b-instruct`** | **100%** | **100%** | **0.64** | 13.3 |
+| **`qwen/qwen3-vl-32b-instruct`** | **100%** | **100%** | **0.65** | 10.4 |
 | `google/gemini-3.1-flash-lite` | 100% | 100% | 1.79 | 5.6 |
 | `qwen/qwen3-vl-235b-a22b-instruct` | 100% | 100% | 2.06 | 14.8 |
 | `google/gemini-3.7-flash` | 100% | 100% | 4.24 | 13.4 |
