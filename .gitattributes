@@ -1,0 +1,7 @@
+# Normalise line endings so the repo is identical on Windows and Linux.
+* text=auto eol=lf
+
+# Binary sample data - never touch these.
+*.pdf binary
+*.jpg binary
+*.png binary

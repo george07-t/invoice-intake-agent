@@ -1,0 +1,13 @@
+# Core pipeline
+openai>=1.40.0          # OpenAI-compatible client (works with OpenRouter, Gemini compat, vLLM, ...)
+pydantic>=2.6.0         # extraction schema + validation
+PyMuPDF>=1.24.0         # the ONLY reliable reader for these Adobe-Japan1 CID-font PDFs
+Pillow>=10.0.0          # image handling
+requests>=2.31.0        # accounting API client
+python-dotenv>=1.0.0    # .env loading
+
+# Human review UI (optional - pipeline runs without it)
+streamlit>=1.30.0
+
+# Tests (dev only - the pipeline and selftest.py run without it)
+pytest>=8.0.0
