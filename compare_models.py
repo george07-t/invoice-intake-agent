@@ -21,28 +21,30 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import io
 import json
 import sys
 import time
 from pathlib import Path
 
-if hasattr(sys.stdout, "buffer"):
-    # Windows consoles default to cp932/cp1252 and raise on Japanese output.
-    # reconfigure() retargets the existing stream; rebinding sys.stdout to a new
-    # TextIOWrapper lets the original be garbage-collected, which closes the
-    # underlying buffer and breaks any redirect to a file.
+# Windows consoles default to cp932/cp1252 and raise on Japanese output.
+# reconfigure() retargets the existing stream; rebinding sys.stdout to a new
+# TextIOWrapper lets the original be garbage-collected, which closes the
+# underlying buffer and breaks any redirect to a file. The isinstance guard
+# matters under pytest capture, where reconfigure() is not present at all.
+if isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-import requests  # noqa: E402
+import requests
 
-from evaluate import score  # noqa: E402
-from invoice_intake.config import INVOICE_DIR, OUTPUT_DIR, SETTINGS, ensure_dirs  # noqa: E402
-from invoice_intake.extract import Extractor  # noqa: E402
-from invoice_intake.ingest import discover  # noqa: E402
-from invoice_intake.ledger import Ledger  # noqa: E402
-from invoice_intake.partners import PartnerMaster  # noqa: E402
-from invoice_intake.pipeline import Pipeline  # noqa: E402
-from invoice_intake.register import AccountingClient  # noqa: E402
+from evaluate import score
+from invoice_intake.config import INVOICE_DIR, OUTPUT_DIR, SETTINGS, ensure_dirs
+from invoice_intake.extract import Extractor
+from invoice_intake.ingest import discover
+from invoice_intake.ledger import Ledger
+from invoice_intake.partners import PartnerMaster
+from invoice_intake.pipeline import Pipeline
+from invoice_intake.register import AccountingClient
 
 GREEN, RED, YELLOW, CYAN, DIM, BOLD, RESET = (
     "\033[32m", "\033[31m", "\033[33m", "\033[36m", "\033[2m", "\033[1m", "\033[0m",
@@ -70,7 +72,7 @@ def fetch_prices() -> dict[str, tuple[float, float]]:
     """model id -> (usd per input token, usd per output token)."""
     try:
         data = requests.get(PRICES_URL, timeout=30).json()["data"]
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(f"{YELLOW}Could not fetch OpenRouter prices ({exc}); "
               f"falling back to .env COST_* values.{RESET}")
         return {}
@@ -164,7 +166,7 @@ def main() -> int:
         print(f"{CYAN}{model}{RESET}")
         try:
             summary = run_one(model, prices, files)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             print(f"  {RED}FAILED: {type(exc).__name__}: {exc}{RESET}\n")
             continue
         spent += summary["cost_usd"]

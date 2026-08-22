@@ -21,8 +21,8 @@ Sources:
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Iterable, Optional
 
 # Issue codes that mean "a human was needed", used for the counterfactual below.
 _TOLERABLE_CODE = "SUPPLIER_TOTAL_INCONSISTENT"

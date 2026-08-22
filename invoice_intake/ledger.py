@@ -24,9 +24,9 @@ Two jobs:
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator, Optional
 
 from .config import AUDIT_PATH, LEDGER_PATH
 
@@ -38,7 +38,7 @@ class LedgerEntry:
     invoice_number: str
     issue_date: str
     total_amount: int
-    accounting_id: Optional[str] = None
+    accounting_id: str | None = None
 
     @property
     def key(self) -> tuple[str, str]:
@@ -61,11 +61,11 @@ class Ledger:
             if line.strip():
                 yield LedgerEntry(**json.loads(line))
 
-    def find_duplicate(self, entry: LedgerEntry) -> Optional[LedgerEntry]:
+    def find_duplicate(self, entry: LedgerEntry) -> LedgerEntry | None:
         """Exact match on (partner, invoice number) - what the API also enforces."""
         return next((e for e in self.entries if e.key == entry.key), None)
 
-    def find_near_duplicate(self, entry: LedgerEntry) -> Optional[LedgerEntry]:
+    def find_near_duplicate(self, entry: LedgerEntry) -> LedgerEntry | None:
         """Same supplier, same amount, same issue date, DIFFERENT number.
 
         The API cannot detect this. It is the shape a re-issued or re-sent

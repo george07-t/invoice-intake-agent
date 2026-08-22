@@ -1,0 +1,133 @@
+[project]
+name = "invoice-intake"
+version = "1.0.0"
+description = "Automated intake of Japanese supplier invoices into an accounting system"
+requires-python = ">=3.11"
+
+dependencies = [
+    "openai>=1.40.0",        # OpenAI-compatible client (OpenRouter, Gemini compat, vLLM, ...)
+    "pydantic>=2.6.0",       # extraction schema + validation
+    "PyMuPDF>=1.24.0",       # the only reliable reader for these Adobe-Japan1 CID-font PDFs
+    "Pillow>=10.0.0",        # image handling
+    "requests>=2.31.0",      # accounting API client
+    "python-dotenv>=1.0.0",  # .env loading
+    "streamlit>=1.30.0",     # human review screen
+]
+
+# PEP 735. `uv sync` installs these by default; `uv sync --no-dev` skips them.
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.16.0",
+    "mypy>=1.11.0",
+    "types-requests>=2.31.0",
+]
+
+[tool.uv]
+# This is an application, not a library. Without this uv tries to build and
+# install the project itself; `invoice_intake` is imported from the repo root
+# instead, which is what every entry point already assumes.
+package = false
+
+# ---------------------------------------------------------------------------
+# ruff
+# ---------------------------------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+# accounting_api.py is the mock supplied with the assignment. TAKE_HOME.md §8:
+# "You may read this code. You may not change its behaviour." Linting a file we
+# are not permitted to edit produces noise we are not permitted to act on, and
+# an --fix pass over it would break that condition outright.
+extend-exclude = ["accounting_api.py"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # import sorting
+    "UP",   # pyupgrade
+    "B",    # bugbear - real bug patterns, not style
+    "C4",   # comprehension clarity
+    "SIM",  # simplifications
+    "RUF",  # ruff's own checks
+]
+ignore = [
+    # The extraction prompt is one long string that reads as prose to a human
+    # and must not be reflowed to satisfy a linter. Enforced everywhere else.
+    "E501",
+
+    # AMBIGUOUS-UNICODE. Disabled on purpose, and this is the one ignore worth
+    # arguing for. These rules flag characters that "look like" ASCII - （ ） ：
+    # － and so on. In a codebase about Japanese invoices those are not
+    # lookalikes, they are the correct characters: 御請求金額（税込）is the
+    # heading printed on the page, and rewriting it with ASCII parentheses would
+    # stop it matching the document. A linter that pushes a Japanese codebase
+    # toward ASCII is giving the wrong advice, so it is switched off rather than
+    # suppressed line by line 41 times.
+    "RUF001",  # ... in a string
+    "RUF002",  # ... in a docstring
+    "RUF003",  # ... in a comment
+]
+
+# E402 (import not at top of file) is NOT ignored here. The handful of files
+# that must extend sys.path before importing the package already carry an
+# explicit `# noqa: E402` at the point it happens, which documents the reason
+# where a reader will see it. A blanket per-file ignore would hide any future
+# late import that has no such excuse.
+
+[tool.ruff.lint.isort]
+known-first-party = ["invoice_intake"]
+
+# ---------------------------------------------------------------------------
+# mypy
+# ---------------------------------------------------------------------------
+#
+# Deliberately not --strict. Strict mode on a codebase written without it
+# produces hundreds of findings, which get silenced wholesale and then the type
+# checker means nothing. The settings below are the ones that catch real
+# mistakes - None flowing where it should not, unreachable branches, calls that
+# do not match a signature - and they pass cleanly, so a new error in CI is a
+# genuine signal rather than one more line of noise.
+
+[tool.mypy]
+python_version = "3.11"
+
+# Without this, mypy does not understand that `Field(None, ...)` supplies a
+# default and reports every fixture as missing 22 required arguments.
+plugins = ["pydantic.mypy"]
+
+files = ["invoice_intake", "run.py", "evaluate.py", "selftest.py", "review_app.py", "compare_models.py"]
+exclude = "accounting_api\\.py"
+
+check_untyped_defs = true
+no_implicit_optional = true
+strict_equality = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_unused_configs = true
+warn_no_return = true
+
+# Third-party packages that ship no type information.
+[[tool.mypy.overrides]]
+module = ["fitz", "streamlit", "streamlit.*", "pandas", "dotenv"]
+ignore_missing_imports = true
+
+# The supplied mock. TAKE_HOME.md §8: "You may not change its behaviour."
+# Reporting findings we are not permitted to act on is noise, and the point of a
+# clean baseline is that a new error means something.
+[[tool.mypy.overrides]]
+module = ["accounting_api"]
+ignore_errors = true
+follow_imports = "skip"
+
+# ---------------------------------------------------------------------------
+# pytest
+# ---------------------------------------------------------------------------
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -30,23 +30,25 @@ Run:  python selftest.py        (needs the accounting API running)
 
 from __future__ import annotations
 
+import io
 import sys
 
-if hasattr(sys.stdout, "buffer"):
-    # Windows consoles default to cp932/cp1252 and raise on Japanese output.
-    # reconfigure() retargets the existing stream; rebinding sys.stdout to a new
-    # TextIOWrapper lets the original be garbage-collected, which closes the
-    # underlying buffer and breaks any redirect to a file.
+# Windows consoles default to cp932/cp1252 and raise on Japanese output.
+# reconfigure() retargets the existing stream; rebinding sys.stdout to a new
+# TextIOWrapper lets the original be garbage-collected, which closes the
+# underlying buffer and breaks any redirect to a file. The isinstance guard
+# matters under pytest capture, where reconfigure() is not present at all.
+if isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from invoice_intake.assemble import assemble  # noqa: E402
-from invoice_intake.config import SETTINGS, ensure_dirs  # noqa: E402
-from invoice_intake.fixtures import FIXTURES  # noqa: E402
-from invoice_intake.ledger import Ledger, LedgerEntry  # noqa: E402
-from invoice_intake.models import Issue  # noqa: E402
-from invoice_intake.partners import PartnerMaster  # noqa: E402
-from invoice_intake.register import AccountingClient  # noqa: E402
-from invoice_intake.verify import confidence, verify  # noqa: E402
+from invoice_intake.assemble import assemble
+from invoice_intake.config import SETTINGS, ensure_dirs
+from invoice_intake.fixtures import FIXTURES
+from invoice_intake.ledger import Ledger, LedgerEntry
+from invoice_intake.models import Issue
+from invoice_intake.partners import PartnerMaster
+from invoice_intake.register import AccountingClient
+from invoice_intake.verify import confidence, verify
 
 GREEN, RED, YELLOW, DIM, BOLD, RESET = (
     "\033[32m", "\033[31m", "\033[33m", "\033[2m", "\033[1m", "\033[0m",
@@ -127,7 +129,7 @@ def main() -> int:
         ]
 
         if name == "invoice_03.pdf":
-            codes = [l.tax_code for l in invoice.lines]
+            codes = [line.tax_code for line in invoice.lines]
             results += [
                 check("per-line codes T08/T10/T08/T10",
                       codes == ["T08", "T10", "T08", "T10"], str(codes)),
@@ -197,12 +199,13 @@ def main() -> int:
     annotated, issues = assemble(raw, ["invoice_08.jpg"], partner)
     assert annotated is not None
     issues += verify(annotated)
-    codes = {i.code for i in issues}
+    annotation_codes = {i.code for i in issues}
     results = [
         check("arithmetic still reconciles", annotated.total_amount == 118_936,
               f"{annotated.total_amount:,}"),
         check("PAYMENT_DETAIL_CHANGE raised as a blocker",
-              "PAYMENT_DETAIL_CHANGE" in codes, str(sorted(codes))),
+              "PAYMENT_DETAIL_CHANGE" in annotation_codes,
+              str(sorted(annotation_codes))),
         check("bank change NOT booked as a line item", len(annotated.lines) == 2,
               f"{len(annotated.lines)} lines"),
     ]

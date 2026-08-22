@@ -1,5 +1,7 @@
 # Invoice Intake
 
+[![CI](https://github.com/george07-t/invoice-intake-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/george07-t/invoice-intake-agent/actions/workflows/ci.yml)
+
 Automated intake of Japanese supplier invoices (請求書) into the accounting system,
 with verification and a human review gate.
 
@@ -35,23 +37,40 @@ More detail in [`screenshots/README.md`](screenshots/README.md).
 
 ## Quick start
 
+Dependencies are managed with [uv](https://docs.astral.sh/uv/). It creates the
+virtualenv, installs from `uv.lock`, and runs the command — no `activate` step,
+and the same resolved versions CI uses.
+
 ```bash
-pip install -r requirements.txt
+uv sync                       # creates .venv from uv.lock
 cp .env.example .env          # Windows: copy .env.example .env
 #   ... put your LLM_API_KEY / LLM_BASE_URL / LLM_MODEL in .env ...
 
-python run.py demo            # <- the single command
+uv run python run.py demo     # <- the single command
 ```
 
-`python run.py demo` starts the mock accounting API, clears any previous state,
+`run.py demo` starts the mock accounting API, clears any previous state,
 processes every invoice in `invoices/`, prints a summary, and opens the review screen.
 
-### Verify your setup first
+<details>
+<summary>No uv? pip works too</summary>
 
 ```bash
-python run.py check          # config, input files, accounting API reachability
-python -m pytest tests/ -q   # 73 tests, no network at all
-python selftest.py           # full pipeline test with NO LLM call and NO API key
+python -m venv .venv && .venv/Scripts/activate   # Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+python run.py demo
+```
+
+`requirements.txt` is kept in step with `pyproject.toml` by hand. `pyproject.toml`
+is the source of truth; the pip path exists so nothing here *requires* uv.
+</details>
+
+### Verify your setup first — no API key needed
+
+```bash
+uv run python run.py check   # config, input files, accounting API reachability
+uv run pytest                # 73 tests, no network at all
+uv run python selftest.py    # full pipeline test with NO LLM call and NO API key
 ```
 
 Two layers of test, both free to run:
@@ -158,8 +177,42 @@ low-confidence second-opinion pass, not for bulk.
 | `python run.py check` | Config sanity check, no model call |
 | `python run.py evaluate` | Score the last run against `ground_truth.json` |
 | `python compare_models.py` | Benchmark several models on accuracy **and** cost |
-| `python -m pytest tests/ -q` | 51 unit tests (normalisation + review-screen guards) |
+| `uv run pytest` | 73 unit tests (normalisation, review-screen guards, write path) |
 | `python selftest.py` | Offline pipeline test, no LLM needed |
+
+Prefix any of the above with `uv run` to use the locked environment.
+
+### Code quality
+
+```bash
+uv run ruff check .          # lint + import order
+uv run ruff check . --fix    # apply the safe fixes
+uv run mypy                  # type check
+```
+
+Both are clean, and CI fails on either. `pyproject.toml` explains the two
+non-obvious configuration choices: the `RUF001`/`RUF002`/`RUF003`
+ambiguous-unicode rules are **off**, because in a codebase about Japanese
+invoices `（税込）` is the correct character sequence and not a lookalike for
+ASCII; and `accounting_api.py` is excluded from both tools, because
+`TAKE_HOME.md` §8 says its behaviour may not be changed and reporting findings
+you are not allowed to act on is just noise.
+
+### CI
+
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request:
+
+| Job | What it proves |
+|---|---|
+| `quality` | ruff and mypy are clean |
+| `test` | 73 tests pass on Python 3.11 and 3.12 |
+| `pipeline` | **the whole system works end to end** — starts the mock accounting API, runs `selftest.py`, processes all 12 invoices from fixtures, and scores the result against `ground_truth.json` |
+
+The third job is the one worth having. Unit tests can all pass while the
+pipeline is broken, so CI drives the real thing — ingest, normalise, verify,
+resolve the supplier, detect duplicates, route, POST — with the vision model
+replaced by hand-written transcriptions. No API key, no network, no cost, and it
+fails if any extracted field or routing decision drifts.
 
 ---
 
@@ -273,6 +326,9 @@ one-yen difference is indistinguishable from a digit the model misread.
 
 ```
 run.py                  single entry point
+pyproject.toml          dependencies, ruff, mypy, pytest config
+uv.lock                 locked dependency versions (committed on purpose)
+.github/workflows/      CI: lint, type check, tests, end-to-end pipeline
 tests/                  unit tests: normalisation, review guards, write path
 selftest.py             offline pipeline test (no LLM)
 evaluate.py             field-level accuracy vs ground_truth.json

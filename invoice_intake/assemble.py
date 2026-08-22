@@ -17,8 +17,6 @@ defence, not the first.
 
 from __future__ import annotations
 
-from typing import Optional
-
 from .models import Issue, NormalisedInvoice, NormalisedLine, RawInvoice
 from .normalize import (
     AmountParseError,
@@ -39,8 +37,8 @@ from .partners import PartnerMatch
 def assemble(
     raw: RawInvoice,
     source_files: list[str],
-    partner: Optional[PartnerMatch] = None,
-) -> tuple[Optional[NormalisedInvoice], list[Issue]]:
+    partner: PartnerMatch | None = None,
+) -> tuple[NormalisedInvoice | None, list[Issue]]:
     issues: list[Issue] = []
 
     # -- dates ---------------------------------------------------------------
@@ -109,8 +107,8 @@ def assemble(
         return None, issues
 
     # -- totals we will actually send ---------------------------------------
-    subtotal = sum(l.amount for l in lines)
-    _, tax_amount = compute_tax(subtotal_by_code([(l.amount, l.tax_code) for l in lines]))
+    subtotal = sum(line.amount for line in lines)
+    _, tax_amount = compute_tax(subtotal_by_code([(line.amount, line.tax_code) for line in lines]))
     total_amount = subtotal + tax_amount
 
     invoice_number = clean_text(raw.invoice_number_header)
@@ -149,10 +147,10 @@ def assemble(
     return invoice, issues
 
 
-def _sum_printed_tax(raw: RawInvoice) -> Optional[int]:
+def _sum_printed_tax(raw: RawInvoice) -> int | None:
     """Total the 消費税 rows as printed (invoice_03 prints one per rate)."""
-    values = [parse_amount_or_none(t.tax_amount_raw) for t in raw.tax_lines]
-    values = [v for v in values if v is not None]
+    parsed = [parse_amount_or_none(t.tax_amount_raw) for t in raw.tax_lines]
+    values = [v for v in parsed if v is not None]
     if not values:
         return None
     return sum(values)
@@ -164,15 +162,16 @@ def _resolve_tax_codes(raw: RawInvoice, amounts: list[int]) -> tuple[list[str], 
     count = len(raw.lines)
 
     # 1. Per-line 税率 column (invoice_03, invoice_08)
-    per_line = [rate_to_code(parse_rate_percent(l.tax_rate_raw)) for l in raw.lines]
+    per_line = [rate_to_code(parse_rate_percent(line.tax_rate_raw)) for line in raw.lines]
     if all(code is not None for code in per_line) and per_line:
         return [code for code in per_line if code], issues
 
     # 2. A single rate across the whole document
     printed_rates = {
-        rate_to_code(parse_rate_percent(t.rate_raw)) for t in raw.tax_lines
+        code
+        for code in (rate_to_code(parse_rate_percent(t.rate_raw)) for t in raw.tax_lines)
+        if code is not None
     }
-    printed_rates.discard(None)
 
     if len(printed_rates) == 1:
         only = printed_rates.pop()

@@ -9,15 +9,17 @@ and here is every miss". Run `python run.py run` first.
 
 from __future__ import annotations
 
+import io
 import json
 import sys
 from pathlib import Path
 
-if hasattr(sys.stdout, "buffer"):
-    # Windows consoles default to cp932/cp1252 and raise on Japanese output.
-    # reconfigure() retargets the existing stream; rebinding sys.stdout to a new
-    # TextIOWrapper lets the original be garbage-collected, which closes the
-    # underlying buffer and breaks any redirect to a file.
+# Windows consoles default to cp932/cp1252 and raise on Japanese output.
+# reconfigure() retargets the existing stream; rebinding sys.stdout to a new
+# TextIOWrapper lets the original be garbage-collected, which closes the
+# underlying buffer and breaks any redirect to a file. The isinstance guard
+# matters under pytest capture, where reconfigure() is not present at all.
+if isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = Path(__file__).resolve().parent

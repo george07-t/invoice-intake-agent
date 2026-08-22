@@ -24,7 +24,6 @@ import base64
 import io
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 import fitz  # PyMuPDF
 
@@ -43,7 +42,7 @@ SUPPORTED_SUFFIXES = {".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff"}
 class Page:
     index: int
     png_path: Path
-    text_layer: Optional[str] = None
+    text_layer: str | None = None
 
     @property
     def has_text_layer(self) -> bool:
@@ -77,14 +76,14 @@ class Document:
         return "pdf-text" if any(p.has_text_layer for p in self.pages) else "pdf-scan"
 
     @property
-    def combined_text_layer(self) -> Optional[str]:
-        chunks = [p.text_layer for p in self.pages if p.has_text_layer]
+    def combined_text_layer(self) -> str | None:
+        chunks = [p.text_layer for p in self.pages if p.has_text_layer and p.text_layer]
         if not chunks:
             return None
         return "\n\n--- page break ---\n\n".join(chunks)
 
 
-def _shrink_if_needed(pix: "fitz.Pixmap") -> bytes:
+def _shrink_if_needed(pix: fitz.Pixmap) -> bytes:
     """Return PNG bytes, downscaled only if the page is larger than we need."""
     data = pix.tobytes("png")
     if max(pix.width, pix.height) <= MAX_LONG_EDGE_PX:
@@ -96,14 +95,14 @@ def _shrink_if_needed(pix: "fitz.Pixmap") -> bytes:
     with Image.open(io.BytesIO(data)) as img:
         scale = MAX_LONG_EDGE_PX / max(img.size)
         resized = img.resize(
-            (int(img.width * scale), int(img.height * scale)), Image.LANCZOS
+            (int(img.width * scale), int(img.height * scale)), Image.Resampling.LANCZOS
         )
         buffer = io.BytesIO()
         resized.save(buffer, format="PNG")
         return buffer.getvalue()
 
 
-def load_document(path: Path, dpi: Optional[int] = None) -> Document:
+def load_document(path: Path, dpi: int | None = None) -> Document:
     """Render every page to PNG and pull the text layer where one exists."""
     dpi = dpi or SETTINGS.render_dpi
     PAGE_DIR.mkdir(parents=True, exist_ok=True)
@@ -131,5 +130,5 @@ def discover(invoice_dir: Path) -> list[Path]:
     )
 
 
-def load_all(invoice_dir: Path, dpi: Optional[int] = None) -> list[Document]:
+def load_all(invoice_dir: Path, dpi: int | None = None) -> list[Document]:
     return [load_document(path, dpi=dpi) for path in discover(invoice_dir)]

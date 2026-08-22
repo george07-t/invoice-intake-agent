@@ -24,7 +24,6 @@ import difflib
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Optional
 
 import requests
 
@@ -36,7 +35,7 @@ _LEGAL_FORMS = [
 ]
 
 
-def normalise_company(name: Optional[str]) -> str:
+def normalise_company(name: str | None) -> str:
     """Strip legal-form markers and punctuation so names compare fairly."""
     if not name:
         return ""
@@ -47,7 +46,7 @@ def normalise_company(name: Optional[str]) -> str:
     return text.strip().lower()
 
 
-def normalise_registration_no(value: Optional[str]) -> str:
+def normalise_registration_no(value: str | None) -> str:
     """'T1010001000101' -> 'T1010001000101'; tolerant of spacing and case."""
     if not value:
         return ""
@@ -58,10 +57,10 @@ def normalise_registration_no(value: Optional[str]) -> str:
 
 @dataclass
 class PartnerMatch:
-    partner_code: Optional[str]
+    partner_code: str | None
     method: str
     score: float
-    matched_name: Optional[str] = None
+    matched_name: str | None = None
 
     @property
     def resolved(self) -> bool:
@@ -92,7 +91,7 @@ class PartnerMaster:
     # -- loading ------------------------------------------------------------
 
     @classmethod
-    def fetch(cls, settings: Settings = SETTINGS) -> "PartnerMaster":
+    def fetch(cls, settings: Settings = SETTINGS) -> PartnerMaster:
         response = requests.get(
             f"{settings.accounting_url}/partners",
             headers={"X-API-Key": settings.accounting_key},
@@ -104,19 +103,19 @@ class PartnerMaster:
             raise RuntimeError(f"GET /partners failed: {body.get('error')}")
         return cls(body["data"]["partners"], settings)
 
-    def get(self, partner_code: str) -> Optional[dict]:
+    def get(self, partner_code: str) -> dict | None:
         return next(
             (p for p in self.partners if p["partner_code"] == partner_code), None
         )
 
-    def display_name(self, partner_code: Optional[str]) -> str:
+    def display_name(self, partner_code: str | None) -> str:
         partner = self.get(partner_code) if partner_code else None
         return partner["name"] if partner else "(unresolved)"
 
     # -- resolution ---------------------------------------------------------
 
     def resolve(
-        self, supplier_name: Optional[str], registration_no: Optional[str] = None
+        self, supplier_name: str | None, registration_no: str | None = None
     ) -> PartnerMatch:
         reg = normalise_registration_no(registration_no)
         if reg and reg in self._by_registration:

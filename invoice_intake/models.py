@@ -16,7 +16,7 @@ That single choice is what makes the two nastiest samples reliable:
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -29,19 +29,19 @@ class RawLine(BaseModel):
     """One row of the 品名・摘要 table, exactly as printed."""
 
     description: str = Field(description="品名・摘要 - the item description, verbatim")
-    quantity_raw: Optional[str] = Field(
+    quantity_raw: str | None = Field(
         None, description="数量 column, verbatim. null if the cell is blank."
     )
-    unit: Optional[str] = Field(
+    unit: str | None = Field(
         None, description="単位 column, verbatim (個/箱/式/時間/件/本/セット/袋...)"
     )
-    unit_price_raw: Optional[str] = Field(
+    unit_price_raw: str | None = Field(
         None, description="単価 column, verbatim. null if the cell is blank."
     )
     amount_raw: str = Field(
         description="金額 column, verbatim INCLUDING any △ ▲ or minus sign, e.g. '△30,000'"
     )
-    tax_rate_raw: Optional[str] = Field(
+    tax_rate_raw: str | None = Field(
         None,
         description="税率 column for THIS line, verbatim ('8%' or '10%'). "
         "null when the invoice has no per-line 税率 column.",
@@ -52,7 +52,7 @@ class RawTaxLine(BaseModel):
     """One 消費税 summary row, e.g. 消費税 8%（対象 75,840）6,067."""
 
     rate_raw: str = Field(description="the rate as printed, e.g. '8%'")
-    taxable_base_raw: Optional[str] = Field(
+    taxable_base_raw: str | None = Field(
         None, description="the 対象 amount in parentheses, verbatim"
     )
     tax_amount_raw: str = Field(description="the tax amount for this rate, verbatim")
@@ -73,8 +73,8 @@ class RawAnnotation(BaseModel):
         "amount_correction",
         "other",
     ] = Field(description="what the annotation is doing")
-    colour: Optional[str] = Field(None, description="ink colour if distinguishable")
-    concerns: Optional[str] = Field(
+    colour: str | None = Field(None, description="ink colour if distinguishable")
+    concerns: str | None = Field(
         None, description="which printed field it refers to, if any"
     )
 
@@ -83,7 +83,7 @@ class RawInvoice(BaseModel):
     """Verbatim transcription of one invoice document."""
 
     invoice_number_header: str = Field(description="請求書番号 from the header block")
-    invoice_number_footer: Optional[str] = Field(
+    invoice_number_footer: str | None = Field(
         None,
         description="the invoice number repeated in the bottom-right footer. "
         "null only if genuinely absent.",
@@ -97,10 +97,10 @@ class RawInvoice(BaseModel):
         description="the SUPPLIER (the company issuing this invoice, top-right block) "
         "- NOT 株式会社サンプル商事, who is the recipient"
     )
-    supplier_registration_no: Optional[str] = Field(
+    supplier_registration_no: str | None = Field(
         None, description="登録番号, e.g. 'T1010001000101'"
     )
-    billed_to: Optional[str] = Field(None, description="the 御中 recipient")
+    billed_to: str | None = Field(None, description="the 御中 recipient")
 
     lines: list[RawLine] = Field(description="every row of the item table, in order")
     subtotal_raw: str = Field(description="小計, verbatim")
@@ -108,7 +108,7 @@ class RawInvoice(BaseModel):
         default_factory=list, description="each 消費税 summary row"
     )
     total_raw: str = Field(description="合計, verbatim")
-    total_box_raw: Optional[str] = Field(
+    total_box_raw: str | None = Field(
         None, description="the 御請求金額（税込） headline box, verbatim"
     )
 
@@ -120,7 +120,7 @@ class RawInvoice(BaseModel):
     has_handwriting: bool = Field(
         False, description="true if ANY handwriting is visible anywhere on the page"
     )
-    page_indicator_raw: Optional[str] = Field(
+    page_indicator_raw: str | None = Field(
         None, description="page marker such as '1/2' or '（明細つづき）' if present"
     )
 
@@ -132,9 +132,9 @@ class RawInvoice(BaseModel):
 
 class NormalisedLine(BaseModel):
     description: str
-    quantity: Optional[int] = None
+    quantity: int | None = None
     unit: str = "式"
-    unit_price: Optional[int] = None
+    unit_price: int | None = None
     amount: int
     tax_code: str = "T10"
 
@@ -155,10 +155,10 @@ class NormalisedInvoice(BaseModel):
     issue_date: str
     due_date: str
     supplier_name: str
-    supplier_registration_no: Optional[str] = None
-    partner_code: Optional[str] = None
-    partner_match_method: Optional[str] = None
-    partner_match_score: Optional[float] = None
+    supplier_registration_no: str | None = None
+    partner_code: str | None = None
+    partner_match_method: str | None = None
+    partner_match_score: float | None = None
     lines: list[NormalisedLine]
     subtotal: int
     tax_amount: int
@@ -166,11 +166,11 @@ class NormalisedInvoice(BaseModel):
     currency: str = "JPY"
 
     # carried through for verification / review, not sent to the API
-    printed_subtotal: Optional[int] = None
-    printed_tax: Optional[int] = None
-    printed_total: Optional[int] = None
-    total_box: Optional[int] = None
-    invoice_number_footer: Optional[str] = None
+    printed_subtotal: int | None = None
+    printed_tax: int | None = None
+    printed_total: int | None = None
+    total_box: int | None = None
+    invoice_number_footer: str | None = None
     annotations: list[RawAnnotation] = Field(default_factory=list)
     has_handwriting: bool = False
 
@@ -199,7 +199,7 @@ class Issue(BaseModel):
     code: str
     severity: Severity
     message: str
-    detail: Optional[dict] = None
+    detail: dict | None = None
 
     def __str__(self) -> str:  # pragma: no cover - display only
         return f"[{self.severity}] {self.code}: {self.message}"

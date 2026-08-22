@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 import requests
 
@@ -68,16 +68,16 @@ ERROR_ACTIONS: dict[str, tuple[str, bool]] = {
 class RegistrationResult:
     ok: bool
     status: int
-    accounting_id: Optional[str] = None
-    error_code: Optional[str] = None
-    error_message: Optional[str] = None
-    error_details: Optional[dict] = None
-    action: Optional[str] = None
+    accounting_id: str | None = None
+    error_code: str | None = None
+    error_message: str | None = None
+    error_details: dict | None = None
+    action: str | None = None
     our_bug: bool = False
     # True when the POST outcome was unknown and GET /invoices showed it had
     # in fact been committed. The caller must still record it in the ledger.
     recovered: bool = False
-    raw: Optional[dict] = None
+    raw: dict | None = None
 
 
 class AccountingClient:
@@ -97,7 +97,7 @@ class AccountingClient:
 
     # -- reads ---------------------------------------------------------------
 
-    def health(self) -> Optional[dict]:
+    def health(self) -> dict | None:
         try:
             response = self.session.get(f"{self.base}/health", timeout=5)
             body = response.json()
@@ -137,7 +137,7 @@ class AccountingClient:
 
     def find_registered(
         self, partner_code: str, invoice_number: str
-    ) -> tuple[bool, Optional[dict]]:
+    ) -> tuple[bool, dict | None]:
         """Ask the accounting system whether it already holds this invoice.
 
         Returns (could_check, record):

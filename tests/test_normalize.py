@@ -14,9 +14,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import pytest  # noqa: E402
+import pytest
 
-from invoice_intake.normalize import (  # noqa: E402
+from invoice_intake.normalize import (
     AmountParseError,
     DateParseError,
     compute_tax,
@@ -162,7 +162,7 @@ def test_tax_floors_per_code_like_the_api():
 
 def test_tax_on_a_negative_line_still_floors():
     # floor(-30000 * 0.10) = -3000 exactly; no off-by-one from rounding.
-    per_code, total = compute_tax({"T10": 540_000})
+    _, total = compute_tax({"T10": 540_000})
     assert total == 54_000
 
 

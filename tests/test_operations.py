@@ -23,13 +23,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import pytest  # noqa: E402
-import requests  # noqa: E402
+import pytest
+import requests
 
-from invoice_intake import metrics  # noqa: E402
-from invoice_intake.models import Issue, NormalisedInvoice, NormalisedLine  # noqa: E402
-from invoice_intake.register import AccountingClient  # noqa: E402
-from invoice_intake.verify import verify  # noqa: E402
+from invoice_intake import metrics
+from invoice_intake.models import Issue, NormalisedInvoice, NormalisedLine
+from invoice_intake.register import AccountingClient
+from invoice_intake.verify import verify
 
 # ---------------------------------------------------------------------------
 # helpers

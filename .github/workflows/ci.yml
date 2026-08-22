@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# A second push to the same branch cancels the first: the older run's result is
+# about code nobody will merge.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Fail rather than silently resolve a different dependency set than uv.lock.
+  UV_FROZEN: "1"
+
+jobs:
+  quality:
+    name: ruff + mypy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: ruff
+        run: uv run ruff check .
+
+      - name: mypy
+        run: uv run mypy
+
+  test:
+    name: pytest (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install dependencies
+        run: uv sync --locked --python ${{ matrix.python-version }}
+
+      - name: pytest
+        run: uv run --python ${{ matrix.python-version }} pytest
+
+  pipeline:
+    name: end-to-end (no API key)
+    runs-on: ubuntu-latest
+    # This is the job worth having. The unit tests can all pass while the
+    # pipeline is broken, so CI drives the whole thing - ingest, normalise,
+    # verify, resolve the supplier, detect duplicates, route, and POST to the
+    # real mock accounting system - using the hand-written fixtures instead of a
+    # vision model. No LLM key, no network, no cost, and it fails if the routing
+    # decisions or any extracted field drift from ground_truth.json.
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Start the mock accounting system
+        run: |
+          uv run python accounting_api.py > accounting_api.log 2>&1 &
+          for _ in $(seq 1 40); do
+            if curl -sf -o /dev/null http://localhost:8080/health; then
+              echo "accounting API is up"; exit 0
+            fi
+            sleep 0.5
+          done
+          echo "accounting API never became healthy"; cat accounting_api.log; exit 1
+
+      - name: selftest (full pipeline, no model call)
+        run: uv run python selftest.py
+
+      - name: Reset the accounting system between runs
+        run: |
+          rm -f output/ledger.jsonl
+          curl -sf -X DELETE -H "X-API-Key: demo-key-1234" http://localhost:8080/invoices
+
+      - name: Process all 12 invoices from fixtures
+        run: uv run python run.py run --mock
+
+      - name: Score against ground_truth.json
+        run: uv run python evaluate.py
+
+      - name: Upload run output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-output
+          path: |
+            output/results.json
+            output/audit.jsonl
+            accounting_api.log
+          if-no-files-found: warn
+          retention-days: 7

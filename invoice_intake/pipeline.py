@@ -26,17 +26,32 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Protocol
 
 from .assemble import assemble
 from .config import SETTINGS, Settings
-from .extract import Extractor
+from .extract import ExtractionResult, Extractor
 from .ingest import Document, load_document
 from .ledger import Ledger, LedgerEntry, audit
 from .models import Decision, Issue, NormalisedInvoice, RawInvoice
 from .partners import PartnerMaster
 from .register import AccountingClient, RegistrationResult
 from .verify import confidence, verify
+
+
+class SupportsExtraction(Protocol):
+    """Everything Pipeline needs from an extractor - and nothing more.
+
+    Declared here, at the consumer, rather than in extract.py. That is what lets
+    fixtures.MockExtractor stand in for the real client without inheriting from
+    it or dragging the openai package into an offline test run, which is the
+    whole reason `run.py run --mock` and selftest.py work with no API key.
+    """
+
+    def extract(self, document: Document) -> ExtractionResult: ...
+
+    def estimate_cost(self, prompt_tokens: int, completion_tokens: int) -> float: ...
+
 
 # Annotation issues that must never be auto-posted past a human.
 ACTIONABLE_ANNOTATIONS = {"PAYMENT_DETAIL_CHANGE", "AMOUNT_CORRECTION"}
@@ -51,17 +66,17 @@ class InvoiceResult:
     kind: str = "unknown"
     page_images: list[str] = field(default_factory=list)
     decision: Decision = "BLOCKED"
-    invoice: Optional[NormalisedInvoice] = None
-    raw: Optional[RawInvoice] = None
+    invoice: NormalisedInvoice | None = None
+    raw: RawInvoice | None = None
     issues: list[Issue] = field(default_factory=list)
     confidence: float = 0.0
-    registration: Optional[RegistrationResult] = None
-    duplicate_of: Optional[str] = None
+    registration: RegistrationResult | None = None
+    duplicate_of: str | None = None
     prompt_tokens: int = 0
     completion_tokens: int = 0
     cost_usd: float = 0.0
     seconds: float = 0.0
-    error: Optional[str] = None
+    error: str | None = None
 
     @property
     def registered(self) -> bool:
@@ -105,8 +120,8 @@ class InvoiceResult:
 
 
 def check_duplicates(
-    ledger: Ledger, invoice: NormalisedInvoice, exclude_source: Optional[str] = None
-) -> tuple[list[Issue], Optional[str]]:
+    ledger: Ledger, invoice: NormalisedInvoice, exclude_source: str | None = None
+) -> tuple[list[Issue], str | None]:
     """Duplicate detection against the local ledger.
 
     Module-level and reusable on purpose. The review screen MUST run this too:
@@ -130,7 +145,7 @@ def check_duplicates(
         total_amount=invoice.total_amount,
     )
 
-    def _other(candidate: Optional[LedgerEntry]) -> Optional[LedgerEntry]:
+    def _other(candidate: LedgerEntry | None) -> LedgerEntry | None:
         if candidate is None:
             return None
         if exclude_source and candidate.source_file == exclude_source:
@@ -183,10 +198,10 @@ class Pipeline:
     def __init__(
         self,
         settings: Settings = SETTINGS,
-        client: Optional[AccountingClient] = None,
-        master: Optional[PartnerMaster] = None,
-        extractor: Optional[Extractor] = None,
-        ledger: Optional[Ledger] = None,
+        client: AccountingClient | None = None,
+        master: PartnerMaster | None = None,
+        extractor: SupportsExtraction | None = None,
+        ledger: Ledger | None = None,
     ):
         self.settings = settings
         self.client = client or AccountingClient(settings)
@@ -202,7 +217,7 @@ class Pipeline:
 
         try:
             document: Document = load_document(path, dpi=self.settings.render_dpi)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             result.error = f"could not read file: {exc}"
             result.seconds = time.time() - started
             return result
@@ -217,7 +232,10 @@ class Pipeline:
             extraction.prompt_tokens, extraction.completion_tokens
         )
 
-        if not extraction.ok:
+        # `or invoice is None` is not defensive padding: an extraction that
+        # reports ok with nothing attached would otherwise crash on the next
+        # line instead of routing to a blocker.
+        if not extraction.ok or extraction.invoice is None:
             result.error = extraction.error
             result.issues.append(
                 Issue(

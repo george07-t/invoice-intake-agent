@@ -1,3 +1,10 @@
+# pip fallback. pyproject.toml is the source of truth and uv.lock pins the
+# exact versions CI installs - `uv sync` is the supported path. This file is
+# maintained by hand so that nothing here *requires* uv.
+#
+# Dev tools (pytest, ruff, mypy) live in the `dev` dependency group of
+# pyproject.toml; install them with `uv sync` or `pip install ruff mypy pytest`.
+
 # Core pipeline
 openai>=1.40.0          # OpenAI-compatible client (works with OpenRouter, Gemini compat, vLLM, ...)
 pydantic>=2.6.0         # extraction schema + validation

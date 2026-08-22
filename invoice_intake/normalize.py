@@ -19,7 +19,6 @@ import math
 import re
 import unicodedata
 from datetime import date
-from typing import Optional
 
 # ---------------------------------------------------------------------------
 # Text
@@ -43,7 +42,7 @@ TAX_RATES: dict[str, float] = {"T10": 0.10, "T08": 0.08}
 RATE_TO_CODE: dict[int, str] = {10: "T10", 8: "T08"}
 
 
-def clean_text(value: Optional[str]) -> str:
+def clean_text(value: str | None) -> str:
     """NFKC-fold and collapse whitespace. Full-width digits become ASCII."""
     if value is None:
         return ""
@@ -60,7 +59,7 @@ class AmountParseError(ValueError):
     pass
 
 
-def parse_amount(raw: Optional[str]) -> Optional[int]:
+def parse_amount(raw: str | None) -> int | None:
     """'△30,000' -> -30000 ; '¥240,900' -> 240900 ; '' -> None.
 
     Japanese ledgers mark negatives with a triangle, not a minus sign. Reading
@@ -123,7 +122,7 @@ def parse_amount(raw: Optional[str]) -> Optional[int]:
     return -value if negative else value
 
 
-def parse_amount_or_none(raw: Optional[str]) -> Optional[int]:
+def parse_amount_or_none(raw: str | None) -> int | None:
     try:
         return parse_amount(raw)
     except AmountParseError:
@@ -164,7 +163,7 @@ class DateParseError(ValueError):
     pass
 
 
-def parse_date(raw: Optional[str]) -> str:
+def parse_date(raw: str | None) -> str:
     """Return an ISO YYYY-MM-DD string, or raise DateParseError.
 
     Handles 令和8年2月5日 (invoice_11), 2026年1月20日 (invoice_05),
@@ -194,14 +193,14 @@ def parse_date(raw: Optional[str]) -> str:
     raise DateParseError(f"unrecognised date format: {raw!r}")
 
 
-def _build_iso(year: int, month: int, day: int, raw: Optional[str]) -> str:
+def _build_iso(year: int, month: int, day: int, raw: str | None) -> str:
     try:
         return date(year, month, day).isoformat()
     except ValueError as exc:
         raise DateParseError(f"not a real date: {raw!r} -> {year}-{month}-{day}") from exc
 
 
-def parse_date_or_none(raw: Optional[str]) -> Optional[str]:
+def parse_date_or_none(raw: str | None) -> str | None:
     try:
         return parse_date(raw)
     except DateParseError:
@@ -213,7 +212,7 @@ def parse_date_or_none(raw: Optional[str]) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 
-def parse_rate_percent(raw: Optional[str]) -> Optional[int]:
+def parse_rate_percent(raw: str | None) -> int | None:
     """'8%' -> 8 ; '１０％' -> 10 ; '軽減8%' -> 8 ; None -> None."""
     text = clean_text(raw)
     if not text:
@@ -225,7 +224,7 @@ def parse_rate_percent(raw: Optional[str]) -> Optional[int]:
     return value if value in RATE_TO_CODE else None
 
 
-def rate_to_code(percent: Optional[int]) -> Optional[str]:
+def rate_to_code(percent: int | None) -> str | None:
     if percent is None:
         return None
     return RATE_TO_CODE.get(percent)
@@ -255,7 +254,7 @@ def subtotal_by_code(amounts_and_codes: list[tuple[int, str]]) -> dict[str, int]
 
 def infer_codes_from_tax_bases(
     amounts: list[int], bases_by_code: dict[str, int], max_lines: int = 16
-) -> Optional[list[str]]:
+) -> list[str] | None:
     """Fallback when the invoice has multiple tax rates but no per-line 税率 column.
 
     Solves the small subset-sum: which lines add up to each printed 対象 base?

@@ -13,11 +13,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import pytest  # noqa: E402
+import pytest
 
-from invoice_intake.ledger import Ledger, LedgerEntry  # noqa: E402
-from invoice_intake.models import NormalisedInvoice, NormalisedLine  # noqa: E402
-from invoice_intake.pipeline import check_duplicates  # noqa: E402
+from invoice_intake.ledger import Ledger, LedgerEntry
+from invoice_intake.models import NormalisedInvoice, NormalisedLine
+from invoice_intake.pipeline import check_duplicates
 
 
 def _invoice(number="YM-2026-0107", source="invoice_07.jpg", total=334_400):

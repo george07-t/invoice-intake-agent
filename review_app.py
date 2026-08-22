@@ -15,14 +15,13 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-from typing import Optional
 
 import streamlit as st
 
 from invoice_intake.config import RESULTS_PATH, SETTINGS
 from invoice_intake.ledger import Ledger, LedgerEntry
-from invoice_intake.pipeline import check_duplicates
 from invoice_intake.models import NormalisedInvoice, NormalisedLine
+from invoice_intake.pipeline import check_duplicates
 from invoice_intake.register import AccountingClient
 from invoice_intake.verify import verify
 
@@ -166,14 +165,14 @@ with right:
     edited_lines = st.data_editor(
         [
             {
-                "description": l["description"],
-                "quantity": l["quantity"],
-                "unit": l["unit"],
-                "unit_price": l["unit_price"],
-                "amount": l["amount"],
-                "tax_code": l["tax_code"],
+                "description": line["description"],
+                "quantity": line["quantity"],
+                "unit": line["unit"],
+                "unit_price": line["unit_price"],
+                "amount": line["amount"],
+                "tax_code": line["tax_code"],
             }
-            for l in invoice_data["lines"]
+            for line in invoice_data["lines"]
         ],
         num_rows="dynamic",
         use_container_width=True,
@@ -205,7 +204,7 @@ candidate.issue_date = issue_date.strip()
 candidate.due_date = due_date.strip()
 
 
-def _opt_int(value) -> Optional[int]:
+def _opt_int(value) -> int | None:
     """Editor cell -> int or None.
 
     st.data_editor hands numeric columns back through pandas, which has no
@@ -240,9 +239,9 @@ candidate.lines = [
 
 from invoice_intake.normalize import compute_tax, subtotal_by_code  # noqa: E402
 
-candidate.subtotal = sum(l.amount for l in candidate.lines)
-_, candidate.tax_amount = compute_tax(
-    subtotal_by_code([(l.amount, l.tax_code) for l in candidate.lines])
+candidate.subtotal = sum(line.amount for line in candidate.lines)
+_per_code, candidate.tax_amount = compute_tax(
+    subtotal_by_code([(line.amount, line.tax_code) for line in candidate.lines])
 )
 candidate.total_amount = candidate.subtotal + candidate.tax_amount
 

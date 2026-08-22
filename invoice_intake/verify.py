@@ -67,7 +67,7 @@ def _check_arithmetic(invoice: NormalisedInvoice, tolerance_jpy: int = 0) -> lis
         return [Issue(code="NO_LINES", severity="blocker", message="No line items extracted")]
 
     expected_subtotal = sum(line.amount for line in invoice.lines)
-    grouped = subtotal_by_code([(l.amount, l.tax_code) for l in invoice.lines])
+    grouped = subtotal_by_code([(line.amount, line.tax_code) for line in invoice.lines])
     per_code_tax, expected_tax = compute_tax(grouped)
     expected_total = expected_subtotal + expected_tax
 
@@ -84,7 +84,7 @@ def _check_arithmetic(invoice: NormalisedInvoice, tolerance_jpy: int = 0) -> lis
                 detail={
                     "sum_of_lines": expected_subtotal,
                     "printed_subtotal": invoice.printed_subtotal,
-                    "line_amounts": [l.amount for l in invoice.lines],
+                    "line_amounts": [line.amount for line in invoice.lines],
                 },
             )
         )
@@ -184,8 +184,8 @@ def _check_arithmetic(invoice: NormalisedInvoice, tolerance_jpy: int = 0) -> lis
                             "difference": delta,
                             "tolerance_jpy": tolerance_jpy,
                             "per_line_rounded_tax": sum(
-                                round(l.amount * TAX_RATES.get(l.tax_code, 0.10))
-                                for l in invoice.lines
+                                round(line.amount * TAX_RATES.get(line.tax_code, 0.10))
+                                for line in invoice.lines
                             ),
                         },
                     )
@@ -377,7 +377,7 @@ def _check_business_rules(invoice: NormalisedInvoice) -> list[Issue]:
                 )
             )
 
-    negatives = [l for l in invoice.lines if l.amount < 0]
+    negatives = [line for line in invoice.lines if line.amount < 0]
     if negatives:
         issues.append(
             Issue(

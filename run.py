@@ -14,31 +14,35 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import io
 import json
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-# Windows consoles default to cp932/cp1252 and will crash on Japanese output.
-if hasattr(sys.stdout, "buffer"):
-    # Windows consoles default to cp932/cp1252 and raise on Japanese output.
-    # reconfigure() retargets the existing stream; rebinding sys.stdout to a new
-    # TextIOWrapper lets the original be garbage-collected, which closes the
-    # underlying buffer and breaks any redirect to a file.
+# Windows consoles default to cp932/cp1252 and raise on Japanese output.
+# reconfigure() retargets the existing stream; rebinding sys.stdout to a new
+# TextIOWrapper lets the original be garbage-collected, which closes the
+# underlying buffer and breaks any redirect to a file.
+#
+# The isinstance guard is not decoration: under pytest capture, or when the
+# stream has been replaced by a wrapper, reconfigure() does not exist.
+if isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if isinstance(sys.stderr, io.TextIOWrapper):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-from invoice_intake.config import (  # noqa: E402
+from invoice_intake import metrics
+from invoice_intake.config import (
     INVOICE_DIR,
     RESULTS_PATH,
     SETTINGS,
     ensure_dirs,
 )
-from invoice_intake.ingest import discover  # noqa: E402
-from invoice_intake.ledger import Ledger  # noqa: E402
-from invoice_intake import metrics
-from invoice_intake.register import AccountingClient  # noqa: E402
+from invoice_intake.ingest import discover
+from invoice_intake.ledger import Ledger
+from invoice_intake.register import AccountingClient
 
 ROOT = Path(__file__).resolve().parent
 

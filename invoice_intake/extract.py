@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 from openai import OpenAI
 
@@ -106,12 +106,12 @@ Remember: copy figures and dates verbatim, keep △ signs, leave blank cells nul
 
 @dataclass
 class ExtractionResult:
-    invoice: Optional[RawInvoice]
+    invoice: RawInvoice | None
     raw_response: str
     prompt_tokens: int = 0
     completion_tokens: int = 0
     model: str = ""
-    error: Optional[str] = None
+    error: str | None = None
     json_mode: str = ""
 
     @property
@@ -151,7 +151,7 @@ def build_schema() -> dict:
 _JSON_BLOCK = re.compile(r"\{.*\}", re.DOTALL)
 
 
-def _extract_json(text: str) -> Optional[dict]:
+def _extract_json(text: str) -> dict | None:
     """Best-effort JSON recovery for endpoints with no structured-output support."""
     if not text:
         return None
@@ -197,11 +197,11 @@ class Extractor:
             max_retries=2,
         )
         self.schema = build_schema()
-        self._mode: Optional[str] = None
+        self._mode: str | None = None
 
     # -- request shaping ----------------------------------------------------
 
-    def _response_format(self, mode: str) -> Optional[dict]:
+    def _response_format(self, mode: str) -> dict | None:
         if mode == "json_schema_strict":
             return {
                 "type": "json_schema",
@@ -267,7 +267,7 @@ class Extractor:
 
     def extract(self, document: Document) -> ExtractionResult:
         modes = [self._mode] if self._mode else list(self.MODES)
-        last_error: Optional[str] = None
+        last_error: str | None = None
 
         for mode in modes:
             try:
@@ -282,7 +282,7 @@ class Extractor:
                     kwargs["response_format"] = response_format
 
                 response = self.client.chat.completions.create(**kwargs)
-            except Exception as exc:  # noqa: BLE001 - provider errors vary wildly
+            except Exception as exc:
                 last_error = f"{type(exc).__name__}: {exc}"
                 if self._mode:  # already-negotiated mode failed -> real error
                     return ExtractionResult(
@@ -309,7 +309,7 @@ class Extractor:
             self._mode = mode
             try:
                 invoice = RawInvoice.model_validate(payload)
-            except Exception as exc:  # noqa: BLE001 - pydantic ValidationError
+            except Exception as exc:
                 return ExtractionResult(
                     None, text, prompt_tokens, completion_tokens,
                     self.settings.llm_model,
