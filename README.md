@@ -10,6 +10,29 @@ else goes to a review screen with the reason stated.
 
 ---
 
+## What it looks like
+
+![Queue overview](screenshots/01-queue-overview.png)
+
+One `python run.py demo`: 12 invoices in, 7 registered with no human involved,
+3 held for review, 2 blocked — model and total cost stated on screen.
+
+![Duplicate blocked](screenshots/02-duplicate-blocked.png)
+
+**The client's actual problem.** `invoice_07.jpg` is a rotated scan of an invoice
+already registered as a PDF. It is caught *before* the POST, and the operator is
+told which file it duplicates and under which `ACC-` id. Approve is disabled.
+
+![Bank detail change flagged](screenshots/03-bank-change-flagged.png)
+
+`invoice_08.jpg` reconciles perfectly and is held anyway, because of the handwritten
+red change to the お振込先 bank account — the classic invoice-fraud vector. Note the
+式 line correctly carrying no quantity rather than an invented `1`.
+
+More detail in [`screenshots/README.md`](screenshots/README.md).
+
+---
+
 ## Quick start
 
 ```bash
