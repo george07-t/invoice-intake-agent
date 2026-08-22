@@ -13,10 +13,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # Fail rather than silently resolve a different dependency set than uv.lock.
-  UV_FROZEN: "1"
-
 jobs:
   quality:
     name: ruff + mypy
@@ -30,6 +26,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
+      # --locked, not --frozen: it fails if pyproject.toml and uv.lock have
+      # drifted apart, which is the mistake worth catching in CI.
       - name: Install dependencies
         run: uv sync --locked
 
