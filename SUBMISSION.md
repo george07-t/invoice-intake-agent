@@ -3,7 +3,7 @@
 - Name: _(fill in)_
 - Submission date (YYYY-MM-DD): _(fill in)_
 - Hours actually spent: _(fill in)_
-- Repository / how to run it: this repository. `pip install -r requirements.txt`, copy `.env.example` to `.env` and set `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`, then **`python run.py demo`**. That one command starts the mock accounting API, processes all 12 invoices, prints the summary, and opens the review screen. `python selftest.py` runs the whole pipeline with no LLM and no API key.
+- Repository / how to run it: **https://github.com/george07-t/invoice-intake-agent** — `pip install -r requirements.txt`, copy `.env.example` to `.env` and set `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`, then **`python run.py demo`**. That one command starts the mock accounting API, processes all 12 invoices, prints the summary, and opens the review screen. `python selftest.py` runs the whole pipeline with no LLM and no API key.
 
 ## 1. Understanding the request
 
