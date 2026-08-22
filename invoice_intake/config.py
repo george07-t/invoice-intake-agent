@@ -53,6 +53,7 @@ class Settings:
     # --- Pipeline ---
     render_dpi: int
     auto_post_max_total: int
+    total_tolerance_jpy: int
     partner_fuzzy_threshold: float
     cost_input_per_mtok: float
     cost_output_per_mtok: float
@@ -71,6 +72,12 @@ def load_settings() -> Settings:
         accounting_key=os.getenv("ACCOUNTING_API_KEY", "demo-key-1234"),
         render_dpi=_int("RENDER_DPI", 200),
         auto_post_max_total=_int("AUTO_POST_MAX_TOTAL", 1_000_000),
+        # Rounding tolerance on the supplier's OWN total (see verify.py).
+        # Deliberately 0 by default: the shipped policy never accepts a
+        # discrepancy the client did not ask us to accept. Setting it to 1
+        # absorbs per-line-vs-per-subtotal tax rounding, which is the single
+        # most common benign mismatch in Japanese invoicing.
+        total_tolerance_jpy=_int("TOTAL_TOLERANCE_JPY", 0),
         partner_fuzzy_threshold=_float("PARTNER_FUZZY_THRESHOLD", 0.82),
         # Defaults track the model shipped in .env.example
         # (qwen/qwen3-vl-32b-instruct). Keep the two in step, or a run without a

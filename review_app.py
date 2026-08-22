@@ -83,7 +83,8 @@ c4.metric("Blocked", len(blocked))
 st.caption(
     f"Model: `{SETTINGS.llm_model or 'not set'}` · "
     f"Total estimated cost: ${sum(r.get('cost_usd', 0) for r in results):.4f} · "
-    f"Auto-post ceiling: ¥{SETTINGS.auto_post_max_total:,}"
+    f"Auto-post ceiling: ¥{SETTINGS.auto_post_max_total:,} · "
+    f"Rounding tolerance: ¥{SETTINGS.total_tolerance_jpy:,}"
 )
 
 # -- queue ------------------------------------------------------------------
@@ -245,7 +246,7 @@ _, candidate.tax_amount = compute_tax(
 )
 candidate.total_amount = candidate.subtotal + candidate.tax_amount
 
-live_issues = verify(candidate)
+live_issues = verify(candidate, SETTINGS.total_tolerance_jpy)
 
 # verify() has no view of what is already registered, so duplicate detection
 # must be re-run here against the ledger - using the SAME function the pipeline

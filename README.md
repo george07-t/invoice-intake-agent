@@ -50,17 +50,20 @@ processes every invoice in `invoices/`, prints a summary, and opens the review s
 
 ```bash
 python run.py check          # config, input files, accounting API reachability
-python -m pytest tests/ -q   # 51 tests, no network at all
+python -m pytest tests/ -q   # 73 tests, no network at all
 python selftest.py           # full pipeline test with NO LLM call and NO API key
 ```
 
 Two layers of test, both free to run:
 
-- **`tests/`** — 51 tests. `test_normalize.py` covers the deterministic layer
+- **`tests/`** — 73 tests. `test_normalize.py` covers the deterministic layer
   the model is deliberately not trusted with: negative markers (`△ ▲ ー －`),
   the 改ざん防止 security frame (`¥12,000-` is **positive**), era dates, and the
   per-tax-code floor. `test_review_guards.py` pins two bugs the review *screen*
   had that the pipeline tests could never see — see `SUBMISSION.md` §5.
+  `test_operations.py` pins the write path: a POST whose outcome is unknown must
+  never be guessed at, and the rounding tolerance must never stretch to cover a
+  subtotal or tax mismatch.
 - **`selftest.py`** — the entire pipeline against the real accounting API using
   hand-written transcriptions of the six hardest invoices. It proves
   normalisation, verification, partner resolution, duplicate detection, routing
@@ -223,6 +226,38 @@ to a human makes the queue noisy, and a noisy queue trains staff to rubber-stamp
 
 ---
 
+## What it reports
+
+The run summary is printed in the metrics an AP team is actually measured on,
+next to published industry benchmarks:
+
+```
+OPERATIONS (standard AP metrics)
+  straight-through processing      58.3%   industry avg 25% / best-in-class 35%
+  exception rate                   41.7%   industry avg 14% / best-in-class 9%
+  model cost per invoice         $0.0007   manual $10.89 / automated $2.78 (not comparable)
+```
+
+The caveats print with the numbers, not underneath them. The exception rate is
+high because the sample set is deliberately adversarial, and the cost row is
+model spend against a fully-loaded benchmark — so it is deliberately left
+uncoloured and unranked rather than presented as a win.
+
+### Two policy dials
+
+| Variable | Default | Effect |
+|---|---|---|
+| `AUTO_POST_MAX_TOTAL` | `1000000` | Invoices at or above this go to a human regardless of confidence. |
+| `TOTAL_TOLERANCE_JPY` | `0` | Yen of *supplier* rounding accepted without a human. Setting `1` books `invoice_09` and moves straight-through processing to 67%. |
+
+Both default to the cautious setting. `TOTAL_TOLERANCE_JPY` applies **only**
+where the lines already reconcile to the printed 小計 and the tax already
+matches the printed 消費税 — where rounding is the only remaining explanation.
+A 小計 or 消費税 mismatch is never tolerated at any setting, because there a
+one-yen difference is indistinguishable from a digit the model misread.
+
+---
+
 ## Output
 
 | Path | Contents |
@@ -238,7 +273,7 @@ to a human makes the queue noisy, and a noisy queue trains staff to rubber-stamp
 
 ```
 run.py                  single entry point
-tests/                  unit tests for normalize.py (pytest, no network)
+tests/                  unit tests: normalisation, review guards, write path
 selftest.py             offline pipeline test (no LLM)
 evaluate.py             field-level accuracy vs ground_truth.json
 review_app.py           Streamlit human review screen
@@ -255,6 +290,7 @@ invoice_intake/
   partners.py           supplier -> partner_code resolution ladder
   verify.py             L1/L2/L3 checks
   ledger.py             duplicate detection + audit trail
+  metrics.py            straight-through rate etc. vs published AP benchmarks
   register.py           accounting API client, error-code -> action mapping
   pipeline.py           orchestration and routing policy
 ```

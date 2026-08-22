@@ -246,7 +246,7 @@ class Pipeline:
             return result
 
         result.invoice = invoice
-        result.issues += verify(invoice)
+        result.issues += verify(invoice, self.settings.total_tolerance_jpy)
         result.issues += self._check_duplicates(invoice, result)
         result.confidence = confidence(result.issues)
         result.decision = self._route(result)
@@ -321,6 +321,18 @@ class Pipeline:
         result.registration = registration
 
         if registration.ok:
+            if registration.recovered:
+                # The POST outcome was unknown and reconciliation found it had
+                # committed. Recording it is the whole point: without a ledger row
+                # the next run sees an unregistered invoice and posts it again.
+                result.issues.append(
+                    Issue(
+                        code="REGISTRATION_RECOVERED",
+                        severity="info",
+                        message=registration.action or "Recovered by reconciliation.",
+                        detail={"accounting_id": registration.accounting_id},
+                    )
+                )
             self.ledger.record(
                 LedgerEntry(
                     source_file=result.source_file,

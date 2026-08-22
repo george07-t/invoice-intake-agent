@@ -4,6 +4,21 @@ The API spec cannot be changed, so the integration work is all on this side:
 every documented error code is mapped to an explicit action. Nothing is
 blind-retried - a 422 from AMOUNT_MISMATCH means our own pre-flight check has a
 bug, and quietly retrying it would hide that.
+
+THE AMBIGUOUS POST
+------------------
+The dangerous failure here is not an error, it is silence. If the connection
+drops or the server returns 5xx after a POST, we do not know whether the
+invoice was committed. Treating that as a failure and retrying is how a system
+built to prevent double payment causes one; treating it as a success loses the
+invoice. Neither guess is acceptable, so we do not guess: we ask the accounting
+system what it actually holds (`GET /invoices`) and reconcile against the same
+(partner_code, invoice_number) key it enforces uniqueness on.
+
+That leaves three honest outcomes - committed, definitely not committed, and
+"cannot tell" - and only the middle one is safe to retry. The API spec is fixed
+so an Idempotency-Key header is not available; reconciliation gets the same
+guarantee using only documented endpoints.
 """
 
 from __future__ import annotations
@@ -59,6 +74,9 @@ class RegistrationResult:
     error_details: Optional[dict] = None
     action: Optional[str] = None
     our_bug: bool = False
+    # True when the POST outcome was unknown and GET /invoices showed it had
+    # in fact been committed. The caller must still record it in the ledger.
+    recovered: bool = False
     raw: Optional[dict] = None
 
 
@@ -115,6 +133,85 @@ class AccountingClient:
         response.raise_for_status()
         return response.json()["data"]["removed"]
 
+    # -- reconciliation ------------------------------------------------------
+
+    def find_registered(
+        self, partner_code: str, invoice_number: str
+    ) -> tuple[bool, Optional[dict]]:
+        """Ask the accounting system whether it already holds this invoice.
+
+        Returns (could_check, record):
+          (True, record) - it is there
+          (True, None)   - it is definitively not there
+          (False, None)  - we could not find out, which is NOT the same thing
+
+        Collapsing the last two into a single None is the bug this signature
+        exists to prevent: "not found" invites a retry, "could not check" must
+        not.
+        """
+        wanted = (partner_code, invoice_number.replace(" ", "").upper())
+        try:
+            records = self.invoices()
+        except (requests.RequestException, ValueError, KeyError):
+            return False, None
+
+        for record in records:
+            key = (
+                record.get("partner_code", ""),
+                str(record.get("invoice_number", "")).replace(" ", "").upper(),
+            )
+            if key == wanted:
+                return True, record
+        return True, None
+
+    def _resolve_ambiguous_post(
+        self, payload: dict[str, Any], reason: str
+    ) -> RegistrationResult:
+        """Decide what a POST of unknown outcome actually did."""
+        partner = str(payload.get("partner_code", ""))
+        number = str(payload.get("invoice_number", ""))
+        could_check, record = self.find_registered(partner, number)
+
+        if could_check and record is not None:
+            accounting_id = record.get("accounting_id")
+            return RegistrationResult(
+                ok=True,
+                status=0,
+                accounting_id=accounting_id,
+                recovered=True,
+                action=(
+                    f"{reason}. GET /invoices shows it was committed as "
+                    f"{accounting_id}, so it was NOT sent again. Recorded in the "
+                    "ledger from the reconciled record."
+                ),
+                raw={"reconciled": record},
+            )
+
+        if could_check:
+            return RegistrationResult(
+                ok=False,
+                status=0,
+                error_code="POST_NOT_COMMITTED",
+                error_message=reason,
+                action=(
+                    f"{reason}. GET /invoices does not contain this invoice, so the "
+                    "POST did not land. Safe to retry."
+                ),
+            )
+
+        return RegistrationResult(
+            ok=False,
+            status=0,
+            error_code="OUTCOME_UNKNOWN",
+            error_message=reason,
+            action=(
+                f"{reason}, and the accounting system could not be reached to "
+                "confirm whether the invoice was committed. Do NOT retry: check "
+                "the accounting system by hand first. Retrying blind is how the "
+                "same invoice gets paid twice."
+            ),
+        )
+
     # -- write ---------------------------------------------------------------
 
     def register(self, payload: dict[str, Any]) -> RegistrationResult:
@@ -123,12 +220,14 @@ class AccountingClient:
                 f"{self.base}/invoices", json=payload, timeout=30
             )
         except requests.RequestException as exc:
-            return RegistrationResult(
-                ok=False,
-                status=0,
-                error_code="CONNECTION_ERROR",
-                error_message=str(exc),
-                action="Accounting system unreachable. Check it is running.",
+            # Could be "never arrived" or "arrived, committed, reply lost".
+            return self._resolve_ambiguous_post(payload, f"connection error: {exc}")
+
+        # A 5xx is equally ambiguous: the server may have committed the row and
+        # then failed on the way out.
+        if response.status_code >= 500:
+            return self._resolve_ambiguous_post(
+                payload, f"accounting system returned HTTP {response.status_code}"
             )
 
         try:

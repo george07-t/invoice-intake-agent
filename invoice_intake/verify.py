@@ -44,9 +44,11 @@ _REDUCED_RATE_HINTS = (
 )
 
 
-def verify(invoice: NormalisedInvoice) -> list[Issue]:
+def verify(invoice: NormalisedInvoice, tolerance_jpy: int = 0) -> list[Issue]:
+    """Run every layer. `tolerance_jpy` applies to ONE narrow case - see
+    _check_arithmetic - and defaults to zero, i.e. accept nothing."""
     issues: list[Issue] = []
-    issues += _check_arithmetic(invoice)
+    issues += _check_arithmetic(invoice, tolerance_jpy)
     issues += _check_cross_fields(invoice)
     issues += _check_business_rules(invoice)
     issues += _check_annotations(invoice)
@@ -58,7 +60,7 @@ def verify(invoice: NormalisedInvoice) -> list[Issue]:
 # ---------------------------------------------------------------------------
 
 
-def _check_arithmetic(invoice: NormalisedInvoice) -> list[Issue]:
+def _check_arithmetic(invoice: NormalisedInvoice, tolerance_jpy: int = 0) -> list[Issue]:
     issues: list[Issue] = []
 
     if not invoice.lines:
@@ -122,32 +124,72 @@ def _check_arithmetic(invoice: NormalisedInvoice) -> list[Issue]:
 
         if subtotal_ok and tax_ok:
             delta = invoice.printed_total - expected_total
-            issues.append(
-                Issue(
-                    code="SUPPLIER_TOTAL_INCONSISTENT",
-                    severity="blocker",
-                    message=(
-                        f"The invoice does not add up on its own terms: "
-                        f"小計 {expected_subtotal:,} + 消費税 {expected_tax:,} = "
-                        f"{expected_total:,}, but it prints 合計 "
-                        f"{invoice.printed_total:,} ({delta:+,}). "
-                        "The line items and the tax line were read correctly, so this "
-                        "is the supplier's arithmetic, not a misread - most often they "
-                        "taxed each line and rounded, where the accounting system taxes "
-                        "the subtotal and rounds down. The accounting system will book "
-                        f"{expected_total:,}; a human must accept that or query the supplier."
-                    ),
-                    detail={
-                        "expected_total": expected_total,
-                        "printed_total": invoice.printed_total,
-                        "difference": delta,
-                        "per_line_rounded_tax": sum(
-                            round(l.amount * TAX_RATES.get(l.tax_code, 0.10))
-                            for l in invoice.lines
+
+            # TOLERANCE APPLIES HERE AND NOWHERE ELSE.
+            #
+            # Standard AP practice allows a small variance before escalating to a
+            # human, but the variance has to be one we can explain. We only reach
+            # this branch once the lines have reconciled to the printed 小計 AND
+            # our tax matches the printed 消費税 - at which point the only
+            # remaining explanation is the supplier rounding per line where the
+            # accounting system rounds on the subtotal. That is a rounding
+            # difference, not a misreading.
+            #
+            # A SUBTOTAL_MISMATCH or TAX_MISMATCH gets no tolerance at any
+            # setting, because there we cannot tell a rounding difference from a
+            # digit we read wrong, and a wrong digit is how money goes missing.
+            if tolerance_jpy and abs(delta) <= tolerance_jpy:
+                issues.append(
+                    Issue(
+                        code="SUPPLIER_TOTAL_WITHIN_TOLERANCE",
+                        severity="info",
+                        message=(
+                            f"The invoice prints 合計 {invoice.printed_total:,} but "
+                            f"小計 {expected_subtotal:,} + 消費税 {expected_tax:,} = "
+                            f"{expected_total:,} ({delta:+,}). Within the "
+                            f"{tolerance_jpy:,} JPY rounding tolerance, so it was "
+                            f"booked at {expected_total:,} without stopping for a "
+                            "human. The difference is recorded here and in the audit "
+                            "trail."
                         ),
-                    },
+                        detail={
+                            "expected_total": expected_total,
+                            "printed_total": invoice.printed_total,
+                            "difference": delta,
+                            "tolerance_jpy": tolerance_jpy,
+                            "booked": expected_total,
+                        },
+                    )
                 )
-            )
+            else:
+                issues.append(
+                    Issue(
+                        code="SUPPLIER_TOTAL_INCONSISTENT",
+                        severity="blocker",
+                        message=(
+                            f"The invoice does not add up on its own terms: "
+                            f"小計 {expected_subtotal:,} + 消費税 {expected_tax:,} = "
+                            f"{expected_total:,}, but it prints 合計 "
+                            f"{invoice.printed_total:,} ({delta:+,}). "
+                            "The line items and the tax line were read correctly, so "
+                            "this is the supplier's arithmetic, not a misread - most "
+                            "often they taxed each line and rounded, where the "
+                            "accounting system taxes the subtotal and rounds down. The "
+                            f"accounting system will book {expected_total:,}; a human "
+                            "must accept that or query the supplier."
+                        ),
+                        detail={
+                            "expected_total": expected_total,
+                            "printed_total": invoice.printed_total,
+                            "difference": delta,
+                            "tolerance_jpy": tolerance_jpy,
+                            "per_line_rounded_tax": sum(
+                                round(l.amount * TAX_RATES.get(l.tax_code, 0.10))
+                                for l in invoice.lines
+                            ),
+                        },
+                    )
+                )
         else:
             issues.append(
                 Issue(
@@ -364,6 +406,12 @@ def _check_annotations(invoice: NormalisedInvoice) -> list[Issue]:
     booking data is unaffected and the invoice is technically registerable -
     which is exactly why silently ignoring the note would be the worst possible
     outcome for a client whose stated pain is a payment going wrong.
+
+    Flagging the risk is half the job. The message also states the control an AP
+    team is expected to run - callback on a number held BEFORE the request
+    arrived, second-person approval, immutable log - because "confirm with the
+    supplier" is advice a clerk cannot act on, and calling the number written on
+    the invoice is precisely how this fraud succeeds.
     """
     issues: list[Issue] = []
 
@@ -376,10 +424,23 @@ def _check_annotations(invoice: NormalisedInvoice) -> list[Issue]:
                     message=(
                         "Handwritten change to payment details: "
                         f"'{annotation.text}'. Bank-detail changes are the classic "
-                        "invoice-fraud vector - confirm with the supplier through a "
-                        "known contact before paying."
+                        "invoice-fraud vector. Do not pay on this instruction. "
+                        "The standard control is: (1) ignore the number written on "
+                        "the invoice and any emailed change request; (2) telephone "
+                        "the supplier on the number already held in the partner "
+                        "master from BEFORE this invoice arrived; (3) have a second "
+                        "person approve the change; (4) record who changed what and "
+                        "when. Only then update the bank details."
                     ),
-                    detail=annotation.model_dump(),
+                    detail={
+                        **annotation.model_dump(),
+                        "control": [
+                            "Do not act on the written instruction or on an emailed request.",
+                            "Call back on the number held in the partner master before this invoice.",
+                            "Second-person approval of the change.",
+                            "Immutable log of the field changed, by whom, when.",
+                        ],
+                    },
                 )
             )
         elif annotation.kind == "amount_correction":

@@ -37,6 +37,7 @@ from invoice_intake.config import (  # noqa: E402
 )
 from invoice_intake.ingest import discover  # noqa: E402
 from invoice_intake.ledger import Ledger  # noqa: E402
+from invoice_intake import metrics
 from invoice_intake.register import AccountingClient  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
@@ -141,6 +142,46 @@ def print_summary(results: list, client: AccountingClient) -> None:
         reason = r.blockers[0].code if r.blockers else "n/a"
         print(f"     {DIM}- {r.source_file}: {reason}{RESET}")
 
+    # -- operational metrics, read against published AP benchmarks -----------
+    m = metrics.summarise(results, tolerance_jpy=SETTINGS.total_tolerance_jpy)
+    rule("OPERATIONS (standard AP metrics)")
+
+    def line(label: str, value: str, bench, ours: float) -> None:
+        if bench.unit == "usd":
+            # Deliberately NOT ranked or coloured. Ours is model spend; the
+            # benchmark is fully loaded cost including staff time. Painting this
+            # green would be claiming a win in a race we did not run.
+            colour = ""
+            reference = f"manual ${bench.average:,.2f} / automated ${bench.best_in_class:,.2f} (fully loaded, not comparable)"
+        else:
+            rank = bench.rank(ours)
+            colour = GREEN if rank == "best-in-class" else (YELLOW if rank == "above average" else RED)
+            reference = (
+                f"industry avg {bench.average:.0%} / best-in-class {bench.best_in_class:.0%}"
+            )
+        print(f"  {label:<28} {colour}{value:>9}{RESET}   {DIM}{reference}{RESET}")
+
+    line(
+        "straight-through processing",
+        metrics.format_pct(m.straight_through_rate),
+        metrics.BENCHMARKS["straight_through_rate"],
+        m.straight_through_rate,
+    )
+    line(
+        "exception rate",
+        metrics.format_pct(m.exception_rate),
+        metrics.BENCHMARKS["exception_rate"],
+        m.exception_rate,
+    )
+    line(
+        "model cost per invoice",
+        f"${m.model_cost_per_invoice_usd:.4f}",
+        metrics.BENCHMARKS["cost_per_invoice_usd"],
+        m.model_cost_per_invoice_usd,
+    )
+    for note in metrics.caveats(m):
+        print(f"  {DIM}note: {note}{RESET}")
+
     tokens_in = sum(r.prompt_tokens for r in results)
     tokens_out = sum(r.completion_tokens for r in results)
     cost = sum(r.cost_usd for r in results)
@@ -186,6 +227,8 @@ def cmd_check() -> int:
     print(f"  ACCOUNTING_API_URL  {SETTINGS.accounting_url}")
     print(f"  RENDER_DPI          {SETTINGS.render_dpi}")
     print(f"  AUTO_POST_MAX_TOTAL {SETTINGS.auto_post_max_total:,} JPY")
+    print(f"  TOTAL_TOLERANCE_JPY {SETTINGS.total_tolerance_jpy:,} JPY"
+          f"{DIM} (0 = accept no discrepancy){RESET}")
 
     rule("INPUT")
     files = discover(INVOICE_DIR) if INVOICE_DIR.exists() else []
