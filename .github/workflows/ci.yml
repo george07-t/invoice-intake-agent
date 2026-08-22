@@ -28,14 +28,19 @@ jobs:
 
       # --locked, not --frozen: it fails if pyproject.toml and uv.lock have
       # drifted apart, which is the mistake worth catching in CI.
+      #
+      # Pinned to 3.11 to match `python_version` in [tool.mypy]. Letting uv pick
+      # the interpreter means mypy reads third-party stubs built for a newer
+      # Python while parsing them under an older dialect, and the run dies on a
+      # file this project neither owns nor imports.
       - name: Install dependencies
-        run: uv sync --locked
+        run: uv sync --locked --python 3.11
 
       - name: ruff
-        run: uv run ruff check .
+        run: uv run --python 3.11 ruff check .
 
       - name: mypy
-        run: uv run mypy
+        run: uv run --python 3.11 mypy
 
   test:
     name: pytest (py${{ matrix.python-version }})

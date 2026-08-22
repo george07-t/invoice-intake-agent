@@ -116,6 +116,15 @@ warn_no_return = true
 module = ["fitz", "streamlit", "streamlit.*", "pandas", "dotenv"]
 ignore_missing_imports = true
 
+# numpy is a transitive dependency of streamlit that this codebase never imports.
+# Analysing it means parsing its stubs under `python_version` above, and a numpy
+# built for a newer interpreter uses syntax that dialect does not have - which
+# fails the whole run on a file we do not own and do not use.
+[[tool.mypy.overrides]]
+module = ["numpy", "numpy.*"]
+follow_imports = "skip"
+ignore_missing_imports = true
+
 # The supplied mock. TAKE_HOME.md §8: "You may not change its behaviour."
 # Reporting findings we are not permitted to act on is noise, and the point of a
 # clean baseline is that a new error means something.
